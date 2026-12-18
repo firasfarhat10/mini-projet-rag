@@ -1,7 +1,7 @@
 """Étape 1 - Loading : charger les documents PDF du corpus."""
 from pathlib import Path
 
-import fitz  # PyMuPDF
+import pymupdf
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -10,7 +10,7 @@ def load_documents(data_dir=DATA_DIR):
     """Ouvre chaque PDF du dossier et retourne la liste des documents."""
     documents = []
     for path in sorted(Path(data_dir).glob("*.pdf")):
-        with fitz.open(path) as pdf:
+        with pymupdf.open(path) as pdf:
             documents.append({
                 "source": path.name,
                 "path": str(path),
