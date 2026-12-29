@@ -20,6 +20,8 @@ Valeurs exactes de type_incident : 'hameçonnage', 'rançongiciel', 'vol de mot 
 Mesures : 'sauvegarde 3-2-1', 'double authentification', 'antivirus',
 'mises à jour automatiques', 'sensibilisation des employés', 'gestionnaire de mots de passe'.
 rancon_payee vaut 0 ou 1. Les dates sont au format 'AAAA-MM-JJ'.
+Sélectionne toujours des colonnes lisibles (par exemple e.nom de l'entreprise) plutôt que
+de simples identifiants.
 Schéma :
 {schema}
 Réponds uniquement en JSON : {{"sql": "SELECT ..."}}"""

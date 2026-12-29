@@ -39,15 +39,22 @@ class AgentState(TypedDict, total=False):
     answer: str
     sources: list
     stop: bool
+    allowed_agents: list                        # agents autorisés (ex. documents seuls)
 
+
+AGENT_DESCRIPTIONS = {
+    "documents": ('- "documents" : guides officiels ANSSI et Cybermalveillance.gouv.fr (bonnes '
+                  "pratiques, réflexes face au hameçonnage et aux rançongiciels, sauvegardes, "
+                  "mots de passe...)."),
+    "sql": ('- "sql" : base de données fictive de 12 PME (secteur, ville, employés), de leurs '
+            "incidents (type, date, gravité, coût, rançon payée, jours d'arrêt) et de leurs "
+            "mesures de sécurité."),
+    "web": '- "web" : recherche Internet pour l\'actualité, les chiffres récents ou ce qui manque ailleurs.',
+}
 
 ORCHESTRATOR_PROMPT = """Tu es l'orchestrateur d'un assistant de cybersécurité pour TPE/PME.
-Tu délègues à trois agents spécialisés :
-- "documents" : guides officiels ANSSI et Cybermalveillance.gouv.fr (bonnes pratiques,
-  réflexes face au hameçonnage et aux rançongiciels, sauvegardes, mots de passe...).
-- "sql" : base de données fictive de 12 PME (secteur, ville, employés), de leurs incidents
-  (type, date, gravité, coût, rançon payée, jours d'arrêt) et de leurs mesures de sécurité.
-- "web" : recherche Internet pour l'actualité, les chiffres récents ou ce qui manque ailleurs.
+Tu délègues aux agents spécialisés suivants (et à aucun autre) :
+{agents}
 Règles :
 1. Si la question ne concerne pas la cybersécurité ou ces données, mets "in_scope" à false.
 2. Réécris la question pour qu'elle soit compréhensible seule, grâce à l'historique.
@@ -56,7 +63,8 @@ Règles :
    type rançongiciel ? », la question « Lesquelles de ces entreprises ont un antivirus ? »
    devient « Parmi les entreprises ayant subi un rançongiciel, lesquelles ont un antivirus ? ».
 3. Choisis le minimum d'agents utiles et donne à chacun une tâche précise, en français,
-   qui reprend tous les critères de la question reformulée.
+   qui reprend tous les critères de la question reformulée. Pour l'agent "web", la tâche
+   est directement une requête de moteur de recherche courte (4 à 8 mots-clés).
 4. Si des résultats précédents existent, ne demande que ce qui manque encore.
 Réponds uniquement en JSON :
 {"in_scope": true, "standalone_question": "...", "tasks": [{"agent": "documents", "task": "..."}]}"""
@@ -113,7 +121,10 @@ def orchestrator(state):
             f"Résultats déjà obtenus :\n{_results_text(state.get('results', []))}\n\n"
             f"Information manquante signalée : {state.get('missing') or '(rien)'}")
     try:
-        plan, metric = call_llm("orchestrateur", ORCHESTRATOR_PROMPT, user)
+        allowed = state.get("allowed_agents") or list(AGENTS)
+        prompt = ORCHESTRATOR_PROMPT.replace(
+            "{agents}", "\n".join(AGENT_DESCRIPTIONS[a] for a in allowed))
+        plan, metric = call_llm("orchestrateur", prompt, user)
         metrics = [metric]
     except Exception as error:  # plan illisible : repli sur l'agent documents
         plan, metrics = {"in_scope": True, "tasks": [{"agent": "documents", "task": state["question"]}],
@@ -124,7 +135,8 @@ def orchestrator(state):
     if not plan.get("in_scope", True):
         return {"iteration": iteration, "answer": REFUSAL_OUT_OF_SCOPE, "stop": True,
                 "metrics": metrics, "trace": trace + ["Orchestrateur : demande hors périmètre"]}
-    tasks = [t for t in plan.get("tasks", []) if t.get("agent") in AGENTS and t.get("task")]
+    allowed = state.get("allowed_agents") or list(AGENTS)
+    tasks = [t for t in plan.get("tasks", []) if t.get("agent") in allowed and t.get("task")]
     trace.append(f"Orchestrateur (tour {iteration}) : question reformulée « "
                  f"{plan.get('standalone_question', state['question'])} » ; délégation -> "
                  + (", ".join(f"{t['agent']} : {t['task']}" for t in tasks) or "aucun agent"))
@@ -251,10 +263,12 @@ def build_graph():
 GRAPH = build_graph()
 
 
-def ask_agent(question, thread_id="cli"):
-    """Pose une question ; le thread_id identifie la conversation (mémoire)."""
+def ask_agent(question, thread_id="cli", agents=None):
+    """Pose une question ; le thread_id identifie la conversation (mémoire).
+    agents limite les agents utilisables (ex. ["documents"] pour la comparaison)."""
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
-    return GRAPH.invoke({"messages": [HumanMessage(question)]}, config)
+    return GRAPH.invoke({"messages": [HumanMessage(question)],
+                         "allowed_agents": agents or list(AGENTS)}, config)
 
 
 def print_result(state):
