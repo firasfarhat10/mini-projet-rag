@@ -10,3 +10,4 @@ langchain-groq
 langgraph
 ddgs
 json-repair
+matplotlib
