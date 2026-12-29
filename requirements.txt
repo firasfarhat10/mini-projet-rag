@@ -11,3 +11,4 @@ langgraph
 ddgs
 json-repair
 matplotlib
+mcp>=2
