@@ -75,13 +75,20 @@ OBLIGATOIRE : chaque phrase qui donne une information se termine par l'étiquett
 source entre crochets, recopiée des résultats des agents : [D1], [S1], [W2]...
 Exemple : « La base fictive contient 6 rançongiciels [S1]. L'ANSSI recommande la règle 3-2-1 [D2]. »
 Une réponse sans étiquette est refusée. Précise que la base SQL est fictive si tu l'utilises.
+N'ajoute AUCUNE information absente des résultats des agents (pas de connaissance personnelle,
+pas d'exemple inventé). Une étiquette [S..] ne peut citer que l'agent sql, [D..] l'agent
+documents et [W..] l'agent web. Si un agent n'a rien trouvé, dis-le au lieu de compléter.
 Si une partie de la question n'est pas couverte, mets "complete" à false et décris ce qui manque.
 Réponds uniquement en JSON : {"answer": "...", "complete": true, "missing": ""}"""
 
 REFLECTION_PROMPT = """Tu es le vérificateur (Reflection) d'un assistant de cybersécurité.
 Compare la réponse proposée aux résultats des agents :
-- chaque affirmation est-elle appuyée par une source et suivie de son étiquette [D1], [S1], [W1] ?
-  S'il manque des étiquettes, ajoute-les (verdict "corrected").
+- chaque affirmation figure-t-elle VRAIMENT dans le résultat de l'agent dont l'étiquette est
+  citée ? [S..] = agent sql, [D..] = agent documents, [W..] = agent web. Une information
+  qui n'apparaît dans aucun résultat est une hallucination : supprime-la (verdict "corrected").
+- les étiquettes sont-elles présentes ? S'il en manque, ajoute-les (verdict "corrected").
+- la réponse présente-t-elle une donnée comme ce qu'elle n'est pas (par exemple un coût
+  présenté comme un chiffre d'affaires) ? Corrige-la.
 - y a-t-il une erreur, une invention ou une citation incorrecte ?
 - la réponse traite-t-elle vraiment la question ?
 "verdict" : "ok" si tout est juste ; "corrected" si tu corriges la réponse (supprime ce qui
@@ -174,7 +181,8 @@ def synthesizer(state):
     """Combine les résultats des agents en une réponse sourcée."""
     results = state.get("results", [])
     if not any(r["status"] in ("ok", "insufficient") for r in results):
-        return {"draft": "", "missing": state["question"],
+        # les agents ont déjà reformulé ou corrigé eux-mêmes : on ne relance pas un tour inutile
+        return {"draft": "", "missing": "",
                 "trace": ["Synthèse : aucun agent n'a trouvé d'information"]}
     user = f"Question : {state['standalone_question']}\n\nRésultats des agents :\n{_results_text(results)}"
     try:
@@ -223,7 +231,8 @@ def finalize(state):
         answer = ("Les sources sont momentanément indisponibles (erreur technique). "
                   "Merci de réessayer dans quelques instants.")
     else:
-        answer = REFUSAL_NOT_FOUND
+        details = [r["answer"] for r in results if r["status"] == "empty" and r["agent"] == "sql"]
+        answer = " ".join([REFUSAL_NOT_FOUND] + details)
     answer = check_output(answer)
     cited = set(re.findall(r"\[([DSW]\d+)\]", answer))
     trace = []

@@ -7,7 +7,8 @@ from agent.tools import get_database_schema, query_database, search_documents, w
 
 EVIDENCE_PROMPT = """Tu es l'agent {name} d'un assistant de cybersécurité pour TPE/PME.
 Réponds à la tâche UNIQUEMENT avec les éléments fournis, en français, en citant chaque
-information avec son étiquette, par exemple [{prefix}1]. N'invente rien.
+information avec l'étiquette de l'élément qui la contient, par exemple [{prefix}1].
+N'ajoute aucune information absente des éléments, même si elle te semble vraie ou utile.
 Si les éléments ne suffisent pas, mets "sufficient" à false et propose une meilleure
 requête de recherche (mots-clés) dans "better_query".
 Réponds uniquement en JSON : {{"answer": "...", "sufficient": true, "better_query": ""}}"""
@@ -22,6 +23,9 @@ Mesures : 'sauvegarde 3-2-1', 'double authentification', 'antivirus',
 rancon_payee vaut 0 ou 1. Les dates sont au format 'AAAA-MM-JJ'.
 Sélectionne toujours des colonnes lisibles (par exemple e.nom de l'entreprise) plutôt que
 de simples identifiants.
+IMPORTANT : si la tâche demande une donnée qui n'existe pas dans le schéma (par exemple un
+chiffre d'affaires), n'invente pas d'équivalent et ne renomme jamais une colonne pour la
+faire passer pour une autre. Réponds alors {{"sql": "", "missing": "donnée absente : ..."}}.
 Schéma :
 {schema}
 Réponds uniquement en JSON : {{"sql": "SELECT ..."}}"""
@@ -95,7 +99,12 @@ def sql_agent(task, offset=0):
         try:
             data, metric = call_llm("agent_sql", system, user)
             metrics.append(metric)
-            sql = data["sql"]
+            sql = data.get("sql", "")
+            if not sql:  # donnée absente de la base : on le dit au lieu d'inventer
+                reason = data.get("missing") or "donnée absente de la base"
+                steps.append(f"Tentative {attempt} : pas de requête possible ({reason})")
+                return _result("sql", task, "empty", f"La base ne contient pas cette information "
+                               f"({reason}).", [], steps, metrics)
             rows = query_database.invoke({"sql": sql})
         except Exception as exc:
             error = str(exc)
