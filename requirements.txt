@@ -5,3 +5,8 @@ faiss-cpu
 groq
 python-dotenv
 streamlit
+langchain-core
+langchain-groq
+langgraph
+ddgs
+json-repair
